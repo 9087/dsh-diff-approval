@@ -129,10 +129,20 @@ test.describe('面板守卫：浮动列表与 Escape，以及停靠面板里的�
     await expect(row(page, paths['gamma.txt'] as string)).toBeVisible({ timeout: 20_000 })
   })
 
-  test('g2. 菜单开着时按 Escape：只关菜单，面板与卡片都还在', async () => {    const gamma = row(page, paths['gamma.txt'] as string)
+  test('g2. 菜单开着时按 Escape：只关菜单，面板与卡片都还在', async () => {
+    const gamma = row(page, paths['gamma.txt'] as string)
+    const clickBox = await gamma.boundingBox()
     await gamma.click({ button: 'right', timeout: 20_000 })
     const menu = page.locator('[role="menu"]').first()
     await expect(menu).toBeVisible({ timeout: 20_000 })
+    // A pointer press still anchors the menu at the pointer (the row is tall enough that its center is the
+    // press); only a contextmenu WITHOUT coordinates falls back to the row (see g2b).
+    const menuBox = await menu.boundingBox()
+    expect(clickBox).not.toBeNull()
+    expect(menuBox).not.toBeNull()
+    const center = { x: clickBox!.x + clickBox!.width / 2, y: clickBox!.y + clickBox!.height / 2 }
+    expect(Math.abs(menuBox!.x - center.x)).toBeLessThan(3)
+    expect(Math.abs(menuBox!.y - center.y)).toBeLessThan(12)
 
     // The panel's Escape handler listens on `window` in the CAPTURE phase, so it runs
     // before the menu's own and cannot be stopped by it. Its fix yields to an open menu;
@@ -142,6 +152,27 @@ test.describe('面板守卫：浮动列表与 Escape，以及停靠面板里的�
     await expect(panel(page)).toBeVisible({ timeout: 20_000 })
     await expect(floatCard(page)).toBeVisible({ timeout: 20_000 })
     await expect(gamma).toBeVisible({ timeout: 20_000 })
+  })
+
+  test('g2b. 无坐标的 contextmenu（触摸长按/键盘菜单键）：文件菜单开在行上，不是视口左上角', async () => {
+    const gamma = row(page, paths['gamma.txt'] as string)
+    await expect(gamma).toBeVisible({ timeout: 20_000 })
+    const rowBox = await gamma.boundingBox()
+    expect(rowBox).not.toBeNull()
+    // A touch long-press (and the keyboard menu key) can synthesize a contextmenu with clientX/Y both 0.
+    await gamma.evaluate(el => el.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, clientX: 0, clientY: 0,
+    })))
+    const menu = page.locator('[role="menu"]').first()
+    await expect(menu).toBeVisible({ timeout: 20_000 })
+    const menuBox = await menu.boundingBox()
+    expect(menuBox).not.toBeNull()
+    // The mark must land on the pressed row, not at the viewport's fixed top-left corner (12,12).
+    expect(menuBox!.x).toBeGreaterThanOrEqual(rowBox!.x - 8)
+    expect(menuBox!.x).toBeLessThanOrEqual(rowBox!.x + rowBox!.width)
+    expect(menuBox!.y).toBeGreaterThanOrEqual(rowBox!.y - 8)
+    expect(menuBox!.y).toBeLessThanOrEqual(rowBox!.y + rowBox!.height)
+    await page.keyboard.press('Escape')
   })
 
   test('g3. 停靠呈现下 Ctrl+Z / Ctrl+Y 有效：真动作能被撤销，再被重做', async () => {

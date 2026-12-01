@@ -327,6 +327,16 @@ test.describe('面板功能：搜索 / 跳转 / 视图 / 浮动列表 / 预览 /
     // file's other menu cases do.
     const items = page.locator('[role="menuitem"]')
     await expect(items).toHaveCount(3, { timeout: 20_000 })
+    // The menu opens AT the pressed link. A shell that no longer reads `getAnchorRect` used to put it at a
+    // fixed corner; the link's own box is the anchor both shell generations agree on.
+    const linkBox = await link.boundingBox()
+    const menuBox = await page.locator('[role="menu"]').first().boundingBox()
+    expect(linkBox).not.toBeNull()
+    expect(menuBox).not.toBeNull()
+    expect(menuBox!.x).toBeGreaterThanOrEqual(linkBox!.x - 8)
+    expect(menuBox!.x).toBeLessThanOrEqual(linkBox!.x + linkBox!.width + 8)
+    expect(menuBox!.y).toBeGreaterThanOrEqual(linkBox!.y - 8)
+    expect(menuBox!.y).toBeLessThanOrEqual(linkBox!.y + linkBox!.height + 24)
     await expect(items.filter({ hasText: /在审批面板中查看|View in the review panel/ })).toHaveCount(1)
     await expect(items.filter({ hasText: /复制文件路径|Copy file path/ })).toHaveCount(1)
     await expect(items.filter({ hasText: /默认方式打开|Open as usual/ })).toHaveCount(0)

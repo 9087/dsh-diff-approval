@@ -285,6 +285,29 @@ test.describe('评论与批量动作：写一条评论 / 移除并撤销 / 添�
     await expect(page.locator('[data-diff-comment-link]').first()).toContainText('e2e:', { timeout: 20_000 })
   })
 
+  test('c1b. 无坐标的 contextmenu：评论行菜单开在评论行上，不是视口左上角', async () => {
+    test.setTimeout(120_000)
+    await openListTab(page, 'comments')
+    const target = commentRow(page, await firstCommentId(page))
+    await expect(target).toBeVisible({ timeout: 20_000 })
+    const rowBox = await target.boundingBox()
+    expect(rowBox).not.toBeNull()
+    // A touch long-press (and the keyboard menu key) can synthesize a contextmenu with clientX/Y both 0.
+    await target.evaluate(el => el.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, clientX: 0, clientY: 0,
+    })))
+    const menu = page.locator('[role="menu"]').first()
+    await expect(menu).toBeVisible({ timeout: 20_000 })
+    const menuBox = await menu.boundingBox()
+    expect(menuBox).not.toBeNull()
+    // The mark must land on the pressed comment row, not at the viewport's fixed top-left corner (12,12).
+    expect(menuBox!.x).toBeGreaterThanOrEqual(rowBox!.x - 8)
+    expect(menuBox!.x).toBeLessThanOrEqual(rowBox!.x + rowBox!.width)
+    expect(menuBox!.y).toBeGreaterThanOrEqual(rowBox!.y - 8)
+    expect(menuBox!.y).toBeLessThanOrEqual(rowBox!.y + rowBox!.height)
+    await page.keyboard.press('Escape')
+  })
+
   test('c2. 移除评论：从评论列表右键关闭 → 列表空了 → Ctrl+Z 回来', async () => {
     test.setTimeout(120_000)
     const id = await firstCommentId(page)

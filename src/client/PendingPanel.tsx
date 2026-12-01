@@ -4238,7 +4238,39 @@ function markdownPreviewMarkers(container: HTMLElement): PreviewRulerMarker[] {
   return markers
 }
 
+/**
+ * The point an in-panel row menu opens at.
+ *
+ * Normally the pointer's own position. A touch long-press (and the keyboard menu key) can synthesize a
+ * `contextmenu` with no coordinates — `clientX`/`clientY` are both 0 — and using that placed EVERY row menu at
+ * the viewport's top-left corner, which reads as "the menu is in a fixed position now". When the event carries
+ * no real point, anchor it to the pressed row instead.
+ * @param event - the contextmenu event the row received.
+ * @returns viewport coordinates for the menu anchor.
+ */
+function rowMenuPoint(event: ReactMouseEvent): { x: number; y: number } {
+  if (event.clientX !== 0 || event.clientY !== 0) return { x: event.clientX, y: event.clientY }
+  const target = event.currentTarget
+  if (!(target instanceof Element)) return { x: 0, y: 0 }
+  const rect = target.getBoundingClientRect()
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+}
+
 /** One row of the file list: the clickable head in the left pane. */
+/**
+ * The viewport point a menu should open at, in the prop shape NEWER shells read (`anchorPoint`).
+ *
+ * Older shells have no such prop and position a menu from `getAnchorRect` instead; both are passed, so one
+ * menu call serves both. (DSH 0.2.2-rc.5 removed `getAnchorRect`: a menu given only that fell back to its
+ * hidden anchor element and opened at a fixed spot.)
+ * @param x - viewport x.
+ * @param y - viewport y.
+ * @returns the `anchorPoint` prop.
+ */
+function anchorPointProps(x: number, y: number): { anchorPoint: { x: number; y: number } } {
+  return { anchorPoint: { x, y } }
+}
+
 function PendingFileRow({ file, selected, picked, failedMessage, t, onSelect, onMenu }: PendingFileRowProps) {
   const stats = useMemo(
     () => computeWholeFileDiff(file.oldText, file.newText),
@@ -11940,7 +11972,8 @@ export function PendingPanel({
         // an ordinary one, and ordinary things end the pick (the same rule the comments tab follows).
         const onPick = pickedFiles.has(entry.id)
         if (!onPick) clearPickedFiles()
-        setRowMenu({ file: entry, x: event.clientX, y: event.clientY, picked: onPick })
+        const point = rowMenuPoint(event)
+        setRowMenu({ file: entry, x: point.x, y: point.y, picked: onPick })
       }}
       onSelect={(event, id) => {
         // A Ctrl/Cmd or Shift press PICKS — on the press itself, so the pick lands with the button's own
@@ -12616,7 +12649,8 @@ export function PendingPanel({
                               event.preventDefault()
                               const onPick = pickedComments.has(entry.id)
                               if (!onPick) clearPicked()
-                              setCommentMenu({ id: entry.id, fileId: entry.fileId, x: event.clientX, y: event.clientY, picked: onPick })
+                              const point = rowMenuPoint(event)
+                              setCommentMenu({ id: entry.id, fileId: entry.fileId, x: point.x, y: point.y, picked: onPick })
                             }}
                             onKeyDown={(event) => {
                               if (event.key !== 'Enter' && event.key !== ' ') return
@@ -13098,6 +13132,7 @@ export function PendingPanel({
           items={chipMenuItems}
           onSelect={runChipMenu}
           onClose={() => { setChipMenu(null) }}
+          {...anchorPointProps(chipMenu.x, chipMenu.y)}
           getAnchorRect={() => new DOMRect(chipMenu.x, chipMenu.y, 0, 0)}
           anchor={<span className={css.rowMenuAnchor} />}
         />
@@ -13635,6 +13670,7 @@ export function PendingPanel({
               items={rowMenuItems}
               onSelect={runRowMenu}
               onClose={() => { setRowMenu(null) }}
+              {...anchorPointProps(rowMenu.x, rowMenu.y)}
               getAnchorRect={() => new DOMRect(rowMenu.x, rowMenu.y, 0, 0)}
               anchor={<span className={css.rowMenuAnchor} />}
             />
@@ -13647,6 +13683,7 @@ export function PendingPanel({
               items={commentMenuItems}
               onSelect={runCommentMenu}
               onClose={() => { setCommentMenu(null) }}
+              {...anchorPointProps(commentMenu.x, commentMenu.y)}
               getAnchorRect={() => new DOMRect(commentMenu.x, commentMenu.y, 0, 0)}
               anchor={<span className={css.rowMenuAnchor} />}
             />
