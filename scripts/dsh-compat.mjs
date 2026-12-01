@@ -510,17 +510,26 @@ function selfCheckClientNeeds() {
 /**
  * Every name a release's primitives package exports, from its own type declarations.
  *
- * `package.json` points `types` at `lib/types/index.d.ts`, and that file both names exports (`export {
- * Menu, MenuItemButton }`) and re-exports whole modules (`export * from './icons/index.tsx'`), so the
- * star exports are followed by turning the source path into its declaration path. A name that cannot
- * be resolved this way is reported by the caller as an unreadable package rather than silently passing.
+ * The declaration entry is the one `package.json` NAMES (`types`, else the root `exports` condition):
+ * older releases point at `lib/types/index.d.ts`, while 0.2.3+ moved it to `lib/types/client/index.d.ts`.
+ * That file both names exports (`export { Menu, MenuItemButton }`) and re-exports whole modules
+ * (`export * from './icons/index.tsx'`), so the star exports are followed by turning the source path into
+ * its declaration path. A name that cannot be resolved this way is reported by the caller as an
+ * unreadable package rather than silently passing.
  *
  * @param packageDir - the installed release's package directory.
  * @returns the exported names.
  */
 async function exportedNames(packageDir) {
+  const manifest = JSON.parse(await readFile(join(packageDir, 'package.json'), 'utf8'))
+  const declared = typeof manifest.types === 'string'
+    ? manifest.types
+    : manifest.exports?.['.']?.types ?? manifest.exports?.types
+  const entry = typeof declared === 'string'
+    ? join(packageDir, declared)
+    : join(packageDir, 'lib', 'types', 'index.d.ts')
   const names = new Set()
-  const queue = [join(packageDir, 'lib', 'types', 'index.d.ts')]
+  const queue = [entry]
   const seen = new Set()
   while (queue.length > 0) {
     const file = queue.pop()

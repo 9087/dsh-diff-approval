@@ -103,11 +103,21 @@ try {
   if (SkillRegistry !== null) await app.plugin(SkillRegistry)
 
   // The connection plugin, declaring its own real inject list.
-  await app.plugin({
-    name: 'connection',
-    inject: [...connection.inject],
-    apply: (ctx) => { new connection.HostConnectionService(ctx, [], browserAuth) },
-  })
+  //
+  // NEWER RELEASES provide their authentication registry from their own `apply` (0.2.3+): the
+  // `HostConnectionService` constructor then reads `connection.authentication`, so constructing the class by
+  // hand leaves that service missing ("cannot get property ... without inject"). Use the release's own apply
+  // where it exists; older releases expose only the class, and keep the manual construction for them.
+  const useOwnApply = typeof connection.apply === 'function' && typeof connection.ConnectionAuthentication === 'function'
+  if (useOwnApply) {
+    await app.plugin({ name: connection.name ?? 'connection', inject: [...connection.inject], apply: connection.apply })
+  } else {
+    await app.plugin({
+      name: 'connection',
+      inject: [...connection.inject],
+      apply: (ctx) => { new connection.HostConnectionService(ctx, [], browserAuth) },
+    })
+  }
 
   // The plugin under test, mounted the way the loader does: module metadata over
   // `apply`, with the module's own real inject list.
