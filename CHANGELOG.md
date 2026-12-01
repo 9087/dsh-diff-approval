@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.6](https://github.com/9087/dsh-diff-approval/compare/v0.37.5...v0.37.6) (2026-12-01)
+
+### Bug Fixes
+
+* **compat:** boot newer DSH releases through their own connection apply ([7e0dc72](https://github.com/9087/dsh-diff-approval/commit/7e0dc72a04c60eabcc4e3e0b11254450a47d20da))
+* **panel:** anchor menus at the press on old and new DSH shells ([fdc5d7f](https://github.com/9087/dsh-diff-approval/commit/fdc5d7fe5de16963f646e9d49e88d837a8299076))
+
 ## [0.37.5](https://github.com/9087/dsh-diff-approval/compare/v0.37.4...v0.37.5) (2026-11-12)
 
 ### Bug Fixes
