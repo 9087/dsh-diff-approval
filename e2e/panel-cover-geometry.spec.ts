@@ -19,6 +19,27 @@ const FILES: SeededFile[] = [
 ]
 const SEED_MESSAGE = 'e2e: cover geometry'
 
+/**
+ * Press one of the shell's own sidebar controls.
+ *
+ * The floating panel deliberately reaches the right window edge while the sidebar is collapsed, so on
+ * newer shells its close button sits over the shell's expand/toggle buttons. This click is about WHAT the
+ * shell does when the control fires, not about whether the control is reachable through the panel; the
+ * pointer-level reachability is the panel's own subject, covered elsewhere.
+ *
+ * @param page - the GUI page.
+ * @param selector - the shell control's data selector.
+ */
+async function shellClick(page: Page, selector: string): Promise<void> {
+  const clicked = await page.evaluate((find) => {
+    const control = document.querySelector<HTMLElement>(find)
+    if (control === null) return false
+    control.click()
+    return true
+  }, selector)
+  if (!clicked) throw new Error(`the shell control ${selector} is not mounted`)
+}
+
 /** The cover's edges, plus what the shell is drawing on the right. */
 async function geometry(page: Page): Promise<{
   width: number
@@ -182,7 +203,7 @@ test.describe('cover geometry beside the right sidebar', () => {
       .toBeLessThan(20)
 
     // Open it with the shell's own expand button, then collapse it with the shell's own toggle.
-    await page.locator('[data-sidebar-right-expand]').first().click({ timeout: 20_000 })
+    await shellClick(page, '[data-sidebar-right-expand]')
     await settle(page, 'expanded')
     const open = await geometry(page)
     expect(open.collapsedMarker, `the shell still says collapsed: ${JSON.stringify(open)}`).toBeNull()
@@ -195,7 +216,7 @@ test.describe('cover geometry beside the right sidebar', () => {
       .toBeGreaterThan((open.sidebarWidth ?? 0) - 2)
     expect(open.panelRight).toBeLessThanOrEqual((open.sidebarLeft ?? 0) + 1)
 
-    await page.locator('[data-sidebar-right-toggle]').first().click({ timeout: 20_000 })
+    await shellClick(page, '[data-sidebar-right-toggle]')
     await settle(page, 'collapsed')
     const closedAgain = await geometry(page)
     expect(closedAgain.collapsedMarker, `the shell did not collapse again: ${JSON.stringify(closedAgain)}`).not.toBeNull()

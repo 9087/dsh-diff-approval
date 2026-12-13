@@ -891,25 +891,107 @@ class MarkdownPreviewBoundary extends Component<{ children: ReactNode; fallback:
   }
 }
 
+const SETTINGS_TRIGGER = 'button[aria-haspopup="dialog"][aria-expanded]'
+/** The labels the shell's own More/account menu trigger has carried, when it is the settings doorway. */
+const MORE_TRIGGER_LABEL = /^(?:more|account menu|更多|更多操作|更多功能)$/i
+/** How many 50ms polls a shell step gets, so a menu that mounts after a frame is still driven. */
+const SHELL_STEP_TRIES = 20
+
+/**
+ * Click the first element a lookup finds, polling until it mounts.
+ *
+ * The settings doorway changed shape in DSH 0.3: the dedicated footer trigger is gone there and Settings
+ * lives inside the shell's More/account menu, whose rows and the settings dialog after them mount on the
+ * next frame. Polling is the one thing both shells accept — a fixed `requestAnimationFrame` is too early on
+ * a busy first paint.
+ *
+ * @param find - the lookup to retry.
+ * @param next - what to do once the element was clicked.
+ * @param tries - remaining 50ms polls.
+ */
+function clickWhenFound(find: () => HTMLElement | null, next?: () => void, tries = SHELL_STEP_TRIES): void {
+  const found = find()
+  if (found !== null) {
+    found.click()
+    next?.()
+    return
+  }
+  if (tries <= 0) return
+  setTimeout(() => clickWhenFound(find, next, tries - 1), 50)
+}
+
+/**
+ * Find the nav cell that opens this plugin's settings section, once the dialog has mounted.
+ * @param sectionLabel - the section's own nav label in the active locale.
+ * @returns the button to click, or null while the dialog is still mounting.
+ */
+function settingsNavCell(sectionLabel: string): HTMLElement | null {
+  return Array.from(document.querySelectorAll<HTMLElement>('button'))
+    .find(button => button.textContent?.trim() === sectionLabel) ?? null
+}
+
+/**
+ * The shell's More/account menu trigger — the 0.3 doorway into Settings. Its visible label is the
+ * account's ("More" when signed out), and the account menu marks itself with `data-signed-out`; both
+ * are matched before falling back to the localized label, so no locale list has to be complete.
+ * @returns the trigger, or null when this shell has no account menu.
+ */
+function moreMenuTrigger(): HTMLElement | null {
+  // The launcher slot is the shell's own settings doorway. On 0.3 it is occupied by the account menu,
+  // whose aria-label changes with the signed-in account — the slot wrapper is stable where the label is
+  // not, so it is asked first.
+  const launcher = document.querySelector<HTMLElement>('[data-slot="settings.launcher"] button[aria-haspopup="menu"]')
+  if (launcher !== null) return launcher
+  const menus = Array.from(document.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]'))
+  return menus.find(button => button.hasAttribute('data-signed-out'))
+    ?? menus.find(button => MORE_TRIGGER_LABEL.test((button.getAttribute('aria-label') ?? '').trim()))
+    ?? null
+}
+
+/** The Settings row's label in the locales DSH ships; the row's own shortcut text may follow it directly. */
+const SETTINGS_MENU_LABEL = /^(?:settings|设置|設定|configuración|paramètres|einstellungen|настройки|configurações)/i
+
+/**
+ * The Settings row of the More/account menu.
+ *
+ * The row is identified by its LABEL, never by being the first row on screen: another menu (a file row's
+ * Keep/Revert menu left open, a chip menu) can be the first one in the document, and pressing its first row
+ * would perform that action instead of opening Settings — measured as a file being kept while the settings
+ * gear was pressed. A row this plugin cannot name is not pressed at all.
+ * @returns the row to click, or null while the menu is still mounting or the label is unknown.
+ */
+function settingsMenuItem(): HTMLElement | null {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .find(item => SETTINGS_MENU_LABEL.test((item.textContent ?? '').trim())) ?? null
+}
+
 /**
  * Open the DSH settings dialog and switch to this plugin's section. The
  * settings shell keeps its open state and the active section id as
  * component-local viewing state with no cross-plugin service, so the dialog
- * is opened by clicking the sidebar's settings trigger and then the nav cell
+ * is opened by clicking the shell's settings doorway and then the nav cell
  * for this section. `element.click()` still fires React's delegated click
  * handlers, reaching the same state transitions a user gesture would.
+ *
+ * DSH 0.2 has a dedicated footer trigger (`button[aria-haspopup="dialog"][aria-expanded]`). DSH 0.3
+ * removed that row and moved Settings into the More/account menu, so the same feature is reached through
+ * that menu — detected first, then the old trigger, so one build serves both shells.
  * @param sectionLabel - the nav label of this plugin's settings section.
  */
 function openSettingsSection(sectionLabel: string): void {
-  const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')
-  if (trigger === null) return
-  trigger.click()
-  // Let the shell mount the modal before driving its nav rail.
-  requestAnimationFrame(() => {
-    const cell = Array.from(document.querySelectorAll('button'))
-      .find(button => button.textContent?.trim() === sectionLabel)
-    cell?.click()
-  })
+  const direct = document.querySelector<HTMLElement>('[data-slot="settings.trigger"] button[aria-haspopup="dialog"]')
+    ?? document.querySelector<HTMLElement>('[data-slot="settings.launcher"] button[aria-haspopup="dialog"]')
+    ?? document.querySelector<HTMLElement>(SETTINGS_TRIGGER)
+    ?? document.querySelector<HTMLElement>('button[aria-haspopup="dialog"]')
+  if (direct !== null) {
+    direct.click()
+    clickWhenFound(() => settingsNavCell(sectionLabel))
+    return
+  }
+  const more = moreMenuTrigger()
+  if (more === null) return
+  more.click()
+  clickWhenFound(settingsMenuItem, () => clickWhenFound(() => settingsNavCell(sectionLabel)))
 }
 
 /** One file row in the left list pane. */
@@ -4258,6 +4340,18 @@ function rowMenuPoint(event: ReactMouseEvent): { x: number; y: number } {
 
 /** One row of the file list: the clickable head in the left pane. */
 /**
+ * Stable anchor points by viewport coordinate.
+ *
+ * A menu's anchor object must keep its identity across the panel's own re-renders: the panel polls its list,
+ * so every poll repaints the menus still mounted. Newer shells read `anchorPoint` as a dependency and
+ * remount the surface when the object changes, which detached the open menu's rows mid-press (measured on
+ * DSH 0.3: right-clicking a file row, then losing the menu before its item could be clicked). Keys are a
+ * few dozen distinct press points at most; the cache is bounded so a long session cannot grow it forever.
+ */
+const ANCHOR_POINTS = new Map<string, { x: number; y: number }>()
+const ANCHOR_POINT_CACHE_MAX = 64
+
+/**
  * The viewport point a menu should open at, in the prop shape NEWER shells read (`anchorPoint`).
  *
  * Older shells have no such prop and position a menu from `getAnchorRect` instead; both are passed, so one
@@ -4265,10 +4359,17 @@ function rowMenuPoint(event: ReactMouseEvent): { x: number; y: number } {
  * hidden anchor element and opened at a fixed spot.)
  * @param x - viewport x.
  * @param y - viewport y.
- * @returns the `anchorPoint` prop.
+ * @returns the `anchorPoint` prop, carrying a stable object for the same point.
  */
 function anchorPointProps(x: number, y: number): { anchorPoint: { x: number; y: number } } {
-  return { anchorPoint: { x, y } }
+  const key = `${x},${y}`
+  let point = ANCHOR_POINTS.get(key)
+  if (point === undefined) {
+    if (ANCHOR_POINTS.size >= ANCHOR_POINT_CACHE_MAX) ANCHOR_POINTS.clear()
+    point = { x, y }
+    ANCHOR_POINTS.set(key, point)
+  }
+  return { anchorPoint: point }
 }
 
 function PendingFileRow({ file, selected, picked, failedMessage, t, onSelect, onMenu }: PendingFileRowProps) {

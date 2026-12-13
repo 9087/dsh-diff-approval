@@ -159,8 +159,17 @@ test.describe('设置与控件：复制引用 / 语言选择 / 设置页分组',
       surface: string | null
       headers: { top: number, height: number, position: string, background: string, hitHeader: boolean, hitClass: string }[]
     }> => page.evaluate(() => {
-      const scroller = [...document.querySelectorAll('*')]
-        .find(node => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) as HTMLElement | undefined
+      // The settings surface of a shell may sit inside more than one scroller (0.3 wraps it in the
+      // dialog's own scroll area). The scroller that matters is the one around THIS page, so the search
+      // starts at the page and walks out, rather than taking the first scrollable node in the document.
+      const root = document.querySelector('[data-diff-settings]')
+      let scroller: HTMLElement | undefined
+      for (let node = root?.parentElement ?? null; node !== null; node = node.parentElement) {
+        if (/auto|scroll/.test(getComputedStyle(node).overflowY)) {
+          scroller = node
+          if (node.scrollHeight > node.clientHeight + 1) break
+        }
+      }
       if (scroller === undefined) throw new Error('the settings scroller was not found')
       const top = scroller.getBoundingClientRect().top
       const surface = document.querySelector('[data-shortcut-modal]')
@@ -185,8 +194,15 @@ test.describe('设置与控件：复制引用 / 语言选择 / 设置页分组',
       }
     })
     const scrollTo = (value: number): Promise<void> => page.evaluate((target: number) => {
-      const scroller = [...document.querySelectorAll('*')]
-        .find(node => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) as HTMLElement
+      const root = document.querySelector('[data-diff-settings]')
+      let scroller: HTMLElement | undefined
+      for (let node = root?.parentElement ?? null; node !== null; node = node.parentElement) {
+        if (/auto|scroll/.test(getComputedStyle(node).overflowY)) {
+          scroller = node
+          if (node.scrollHeight > node.clientHeight + 1) break
+        }
+      }
+      if (scroller === undefined) throw new Error('the settings scroller was not found')
       scroller.scrollTop = target
     }, value)
 
@@ -252,8 +268,14 @@ test.describe('设置与控件：复制引用 / 语言选择 / 设置页分组',
       preview: { top: number, bottom: number }
       previewTopRule: string
     }> => page.evaluate(() => {
-      const scroller = [...document.querySelectorAll('*')]
-        .find(node => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) as HTMLElement | undefined
+      const root = document.querySelector('[data-diff-settings]')
+      let scroller: HTMLElement | undefined
+      for (let node = root?.parentElement ?? null; node !== null; node = node.parentElement) {
+        if (/auto|scroll/.test(getComputedStyle(node).overflowY)) {
+          scroller = node
+          if (node.scrollHeight > node.clientHeight + 1) break
+        }
+      }
       if (scroller === undefined) throw new Error('the settings scroller was not found')
       const group = document.querySelector('[data-diff-settings] > div') as HTMLElement
       const headerNode = group.querySelector(':scope > button') as HTMLElement
@@ -272,8 +294,15 @@ test.describe('设置与控件：复制引用 / 语言选择 / 设置页分组',
       }
     })
     const scrollTo = (value: number): Promise<void> => page.evaluate((target: number) => {
-      const scroller = [...document.querySelectorAll('*')]
-        .find(node => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) as HTMLElement
+      const root = document.querySelector('[data-diff-settings]')
+      let scroller: HTMLElement | undefined
+      for (let node = root?.parentElement ?? null; node !== null; node = node.parentElement) {
+        if (/auto|scroll/.test(getComputedStyle(node).overflowY)) {
+          scroller = node
+          if (node.scrollHeight > node.clientHeight + 1) break
+        }
+      }
+      if (scroller === undefined) throw new Error('the settings scroller was not found')
       scroller.scrollTop = target
     }, value)
 
@@ -311,5 +340,25 @@ test.describe('设置与控件：复制引用 / 语言选择 / 设置页分组',
 
     await page.keyboard.press('Escape')
     await openPanel(page)
+  })
+
+  test('p6. 行菜单开着时按齿轮：打开设置，且不对那个文件执行任何动作', async () => {
+    test.setTimeout(120_000)
+    const alpha = paths['alpha.txt'] as string
+    // A row menu left open is the state that used to make the settings opener press its first row — a
+    // Keep — instead of opening Settings. The file must still be reviewable afterwards.
+    await row(page, alpha).click({ button: 'right', timeout: 20_000 })
+    const items = page.locator('[role="menuitem"]')
+    await expect(items.first()).toBeVisible({ timeout: 20_000 })
+    await page.locator('[data-diff-approval-settings]').first().click({ timeout: 20_000 })
+    await expect(page.locator('[data-diff-settings]').first()).toBeVisible({ timeout: 30_000 })
+
+    await page.keyboard.press('Escape')
+    await openPanel(page)
+    await expect(row(page, alpha)).toBeVisible({ timeout: 20_000 })
+    await row(page, alpha).click({ button: 'right', timeout: 20_000 })
+    await expect(items.filter({ hasText: /保留并移出|Keep and remove/ })).toHaveCount(1, { timeout: 20_000 })
+    await page.keyboard.press('Escape')
+    await expect(items).toHaveCount(0, { timeout: 20_000 })
   })
 })

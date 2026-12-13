@@ -140,8 +140,13 @@ test.describe('the preview keeps its scroll across a Keep', () => {
       body.scrollTop = rect.top - body.getBoundingClientRect().top + body.scrollTop + rect.height + 150
     }, { text: '旧版说明：拷贝完成后重启服务。' })
     await page.waitForTimeout(600)
-    const above = await target.evaluate(element => element.getBoundingClientRect().bottom < (document.querySelector('[data-diff-md-preview-body]') as HTMLElement).getBoundingClientRect().top)
-    expect(above, 'the kept change must sit above the viewport').toBe(true)
+    // A reflow (the shell's font settling, a slower render) can land the scroll a frame late, so poll the
+    // one fact the action needs instead of reading it once.
+    await expect.poll(() => target.evaluate(element => element.getBoundingClientRect().bottom
+      < (document.querySelector('[data-diff-md-preview-body]') as HTMLElement).getBoundingClientRect().top), {
+      message: 'the kept change must sit above the viewport',
+      timeout: 10_000,
+    }).toBe(true)
     const scrollBefore = await page.evaluate(() => (document.querySelector('[data-diff-md-preview-body]') as HTMLElement).scrollTop)
     // The paragraph is above the viewport, so hover it programmatically (the panel listens for mouseover).
     await target.evaluate(element => element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))

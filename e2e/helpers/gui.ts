@@ -924,24 +924,55 @@ export async function chooseMenuItem(
   names: readonly string[],
   options: { exact?: boolean } = {},
 ): Promise<void> {
-  await target.click({ button: 'right', timeout: 20_000 })
-  const items = page.locator('[role="menuitem"]')
-  await expect(items.first()).toBeVisible({ timeout: 20_000 })
-  // The item is picked by its OWN label, not by a substring of it: `hasText` matches "回退并移出" when the
-  // caller asked for "回退", so a spec could press one action and assert the other one's semantics
-  // (measured: a revert that was expected to drop the row kept it listed, because the plain revert is the
-  // one that does). The labels are read out and compared here, so a miss says what the menu did offer.
   const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim()
   const wanted = names.map(normalize)
-  const labels = (await items.allInnerTexts()).map(normalize)
-  const at = options.exact === false
-    ? labels.findIndex(label => wanted.some(name => label.includes(name)))
-    : labels.findIndex(label => wanted.includes(label))
-  if (at < 0) {
-    throw new Error(`no menu item named ${JSON.stringify(names)}; the menu offered ${JSON.stringify(labels)}`)
+  let offered: string[] = []
+  // A press can land while a menu from the previous step is still closing, or while the first paint of this
+  // menu shows the row's pre-refresh state; both were measured on newer shells (a right-click between two
+  // list polls offered the file's no-diff rows, then the full rows a moment later). Retry the press instead
+  // of failing on one transient menu, and keep the last labels for the failure message.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await target.click({ button: 'right', timeout: 20_000 })
+    const items = page.locator('[role="menuitem"]')
+    try {
+      await expect(items.first()).toBeVisible({ timeout: 5_000 })
+    } catch {
+      offered = []
+      await sleep(300)
+      continue
+    }
+    const labels = (await items.allInnerTexts()).map(normalize)
+    offered = labels
+    const at = options.exact === false
+      ? labels.findIndex(label => wanted.some(name => label.includes(name)))
+      : labels.findIndex(label => wanted.includes(label))
+    if (at >= 0) {
+      // Press the row through the DOM rather than through Playwright's stability wait: the panel polls its
+      // list, so a menu opened over it can replace its rows while the pointer action is being retried
+      // (measured on DSH 0.3: the row detached on every retry and the press never landed). The menu itself
+      // is still opened by a real right-click above, which is what these specs are about.
+      const clicked = await page.evaluate(({ names: wantedLabels, exact }: { names: string[]; exact: boolean }) => {
+        const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim()
+        const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        const row = rows.find(item => {
+          const label = normalize(item.textContent ?? '')
+          return exact ? wantedLabels.includes(label) : wantedLabels.some(name => label.includes(name))
+        })
+        if (row === undefined) return false
+        row.click()
+        return true
+      }, { names: wanted, exact: options.exact !== false })
+      if (clicked) {
+        await sleep(800)
+        return
+      }
+    }
+    // This menu is not the one this press is about (a stale surface, or a state the row has not refreshed
+    // past yet): close it and press the row again.
+    await page.keyboard.press('Escape').catch(() => {})
+    await sleep(300)
   }
-  await items.nth(at).click({ timeout: 20_000 })
-  await sleep(800)
+  throw new Error(`no menu item named ${JSON.stringify(names)}; the menu offered ${JSON.stringify(offered)}`)
 }
 
 /** Accept the batch confirmation, when one is asked for. */
