@@ -27,11 +27,15 @@ function resolveEntry(specifier, fallback) {
   }
 }
 
-const outcome = { activated: false, mounted: false, channel: null, error: null }
+const outcome = { activated: false, mounted: false, channel: null, error: null, stage: 'release' }
+let stage = 'release'
 
 try {
+  stage = 'runtime'
   const { Context, Service } = await import(pathToFileURL(resolveEntry('@deepseek-ai/cordis', 'lib/index.js')).href)
+  stage = 'connection'
   const connection = await import(pathToFileURL(resolveEntry('@deepseek-ai/dsh-client-connection', 'lib/index.js')).href)
+  stage = 'plugin'
   const plugin = await import(pathToFileURL(pluginLib).href)
 
   if (typeof connection.HostConnectionService !== 'function') throw new Error('release exports no HostConnectionService')
@@ -140,7 +144,9 @@ try {
   }
 
   await app.fiber.dispose()
+  outcome.stage = stage
 } catch (error) {
+  outcome.stage = stage
   outcome.error = error instanceof Error ? error.message : String(error)
 }
 

@@ -274,6 +274,29 @@ function parseArgs(argv) {
 }
 
 /**
+ * Confirm the directory holds the release it was installed for.
+ *
+ * npm may resolve an installed range forward when a later `npm install` in the same directory touches the
+ * tree (the shell packages are installed one per call). That made a directory named `0.1.0-rc.6` hold
+ * `0.1.0-rc.8`, whose runtime does not match the release's own — measured as a boot failure that looked
+ * like a compatibility verdict. Installs are pinned with `--save-exact` above, and this makes any remaining
+ * drift an explicit INSTALL failure rather than evidence about the release.
+ *
+ * @param dir - the release's directory.
+ * @param version - the release the directory is named for.
+ * @param skillsAbsent - the skill-retry detail, when the first install failed.
+ * @returns `{ dir }` or `{ dir, installError }`.
+ */
+async function verifiedInstall(dir, version, skillsAbsent) {
+  const manifestFile = join(dir, 'node_modules', '@deepseek-ai', 'dsh-client-connection', 'package.json')
+  const manifest = JSON.parse(await readFile(manifestFile, 'utf8'))
+  if (manifest.version !== version) {
+    return { dir, installError: `installed @deepseek-ai/dsh-client-connection@${manifest.version} instead of ${version}` }
+  }
+  return skillsAbsent === undefined ? { dir } : { dir, skillsAbsent }
+}
+
+/**
  * Install one release into its isolated directory; reuse an existing install.
  *
  * The directory records WHICH cordis it was built with (`.cordis-range`). That marker is what makes the
@@ -301,25 +324,25 @@ async function ensureInstalled(version, cordis) {
     // so the probe has to load the release's real registry to prove that works there. A
     // release without the package still boots (the plugin feature-detects it).
     await runNpm([
-      'install', '--no-audit', '--no-fund', '--silent',
+      'install', '--no-audit', '--no-fund', '--silent', '--save-exact',
       `${CORDIS_PACKAGE}@${cordis.range}`,
       `@deepseek-ai/dsh-client-connection@${version}`,
       `@deepseek-ai/dsh-skill@${version}`,
     ], dir)
     await writeFile(rangeMarker, `${cordis.range}\n`)
-    return { dir }
+    return await verifiedInstall(dir, version)
   } catch (error) {
     const detail = (error.stderr || error.message || String(error)).trim().split('\n').slice(-4).join(' ').slice(0, 400)
     // Without the skill package the run can still be meaningful: retry with just the
     // connection release, and let the boot probe report `skills: 'absent'`.
     try {
       await runNpm([
-        'install', '--no-audit', '--no-fund', '--silent',
+        'install', '--no-audit', '--no-fund', '--silent', '--save-exact',
         `${CORDIS_PACKAGE}@${cordis.range}`,
         `@deepseek-ai/dsh-client-connection@${version}`,
       ], dir)
       await writeFile(rangeMarker, `${cordis.range}\n`)
-      return { dir, skillsAbsent: detail }
+      return await verifiedInstall(dir, version, detail)
     } catch (retryError) {
       return { dir, installError: (retryError.stderr || retryError.message || String(retryError)).trim().split('\n').slice(-4).join(' ').slice(0, 400) }
     }
@@ -568,7 +591,7 @@ async function ensureShellInstalled(version, dir) {
   for (const name of SHELL_PACKAGES) {
     if (existsSync(join(dir, 'node_modules', name, 'package.json'))) continue
     try {
-      await runNpm(['install', '--no-audit', '--no-fund', '--silent', `${name}@${version}`], dir)
+      await runNpm(['install', '--no-audit', '--no-fund', '--silent', '--save-exact', `${name}@${version}`], dir)
     } catch {
       absent.push(name)
     }
@@ -821,6 +844,18 @@ for (const version of targets) {
     rows.push({ version, status: 'ok', routes, skills, skillBody, client: client.detail })
     console.log(`  ${version.padEnd(14)} ok              ${mountedNote}${note}`)
   } else {
+    // A failure BEFORE the plugin's own module loaded is the release's runtime or its dependency tree, not
+    // a verdict about our plugin: the probe could not set the release up far enough to test it. Reported as
+    // an INSTALL failure apart from a mount failure, and never gating (the comment on `--newer` above says
+    // why: install failures say nothing about compatibility — this repo measured exactly that when cordis
+    // 4.2.0 stopped exporting what 0.1.0-rc.6 imports, while the plugin never ran).
+    if ((probed.result.stage ?? 'plugin') !== 'plugin') {
+      installFailures += 1
+      const detail = `release runtime (${probed.result.stage ?? 'release'}): ${error ?? 'did not load'}`
+      rows.push({ version, status: 'INSTALL FAILED', failureClass: 'install', detail })
+      console.log(`  ${version.padEnd(14)} ${verdictLabel('INSTALL FAILED', 'install', options)}  ${detail}${note}`)
+      continue
+    }
     // MOUNT failure: the release installed and the plugin did not work in it — the verdict this probe is for.
     mountFailures += 1
     if (supported) failed += 1
