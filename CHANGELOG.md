@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/9087/dsh-diff-approval/compare/v0.37.6...v0.38.0) (2026-12-13)
+
+### Bug Fixes
+
+* **compat:** pin installs and tell a release-runtime failure from a mount failure ([1f49854](https://github.com/9087/dsh-diff-approval/commit/1f4985427e29a56b3bbc6de80257570522c0592e))
+* **panel:** open settings and keep menus stable on DSH 0.3 ([8a058e8](https://github.com/9087/dsh-diff-approval/commit/8a058e836e746590ca3a98789a4221b99e21d179))
+
 ## [0.37.6](https://github.com/9087/dsh-diff-approval/compare/v0.37.5...v0.37.6) (2026-12-01)
 
 ### Bug Fixes
