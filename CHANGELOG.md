@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.38.1](https://github.com/9087/dsh-diff-approval/compare/v0.38.0...v0.38.1) (2026-12-21)
+
+### Bug Fixes
+
+* **panel:** align the sidebar entry with the More row ([1b179a9](https://github.com/9087/dsh-diff-approval/commit/1b179a94cd71a844cbde1731dffbb6fc4cb9d62a))
+
 ## [0.38.0](https://github.com/9087/dsh-diff-approval/compare/v0.37.6...v0.38.0) (2026-12-13)
 
 ### Bug Fixes
