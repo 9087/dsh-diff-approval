@@ -52,11 +52,13 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  /* Match the settings trigger's footer rhythm exactly so the hover
-     highlight (padding and size) lines up with the button below it. */
-  width: calc(100% + 4px);
-  height: 42px;
-  margin: 4px -2px 4px;
+  /* Match the shell's More row in the sidebar foot (DSH 0.3 AccountMenu): 32px high, full
+     content width, and a 4px vertical rhythm. The older settings trigger was 42px and 4px
+     wider; the footer action slot already has the row's width, so the old +4px/-2px paint
+     extension made this row wider than the one below it. */
+  width: 100%;
+  height: 32px;
+  margin: 4px 0;
 }
 
 /* The Session header's entry: a compact icon button in the header's own
@@ -133,16 +135,20 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 42px;
-  padding: 0 10px 0 8px;
+  height: 32px;
+  padding: 6px 9px;
   box-sizing: border-box;
-  border: none;
+  border: 0;
+  /* The shell paints its sidebar row's hover fill inside a transparent inline border; the
+     matching inset keeps this row's fill and content on the same grid as More. */
+  border-inline: 3px solid transparent;
   border-radius: 12px;
   background: transparent;
+  background-clip: padding-box;
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
   font-size: 14px;
-  line-height: 22px;
+  line-height: 20px;
   cursor: pointer;
   overflow: hidden;
 }
@@ -195,6 +201,8 @@
   width: 36px;
   height: 36px;
   padding: 0;
+  border: 0;
+  background-clip: border-box;
   border-radius: 50%;
 }
 
